@@ -37,6 +37,16 @@ export const config = {
     token: process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || '',
   },
 
+  /**
+   * Supabase (Postgres) sebagai basis data, alternatif dari Turso/SQLite.
+   * Kosong = backend memakai SQLite/Turso seperti biasa. Diisi = seluruh
+   * lapisan DB berjalan di Postgres lewat jembatan sinkron (lib/db.js),
+   * sehingga 33 berkas pemanggil `db.prepare()` tidak perlu diubah.
+   */
+  supabase: {
+    dbUrl: process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || '',
+  },
+
   /** Berkas basis data. ":memory:" dipakai oleh berkas tes. */
   dbPath: process.env.DB_PATH || path.join(AKAR, 'lokalboost.db'),
 
@@ -315,6 +325,45 @@ export const config = {
     },
     baseUrl: process.env.WAY_BASE_URL || 'https://api-way.gutech.dev/v1',
     penalaran: 'none',
+  },
+
+  /**
+   * Integrasi AWS (PRD "Integrasi AWS untuk LokalBoost"). Semua layanan
+   * OPTIONAL lewat env var, mengikuti pola penyedia AI: bila kunci/bucket
+   * kosong, fitur mati dan backend tetap jalan penuh memakai perilaku lama.
+   *
+   * Region dibagi dua sesuai PRD §7: S3 + CloudFront di ap-southeast-3
+   * (Jakarta) untuk latensi rendah, sedangkan Rekognition Video, Transcribe,
+   * dan Bedrock di ap-southeast-1 (Singapura) bila layanan belum tersedia di
+   * Jakarta. `regionAnalisis` boleh dikosongkan untuk memakai `region`.
+   *
+   * Keamanan: kunci AWS hanya ada di backend (env), presigned URL berumur
+   * pendek, bucket private dengan Block Public Access, dan pemutaran lewat
+   * CloudFront signed URL. IAM user harus punya izin minimum (lihat PRD §7).
+   */
+  aws: {
+    region: process.env.AWS_REGION || 'ap-southeast-3',
+    regionAnalisis: process.env.AWS_REGION_ANALISIS || process.env.AWS_REGION || 'ap-southeast-1',
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
+    /** Wajib untuk kredensial sementara (mis. AWS Academy Learner Lab / STS). */
+    sessionToken: process.env.AWS_SESSION_TOKEN || '',
+    s3Bucket: process.env.AWS_S3_BUCKET || '',
+    cloudfrontDomain: process.env.AWS_CLOUDFRONT_DOMAIN || '',
+    cloudfrontKeyPairId: process.env.AWS_CLOUDFRONT_KEY_PAIR_ID || '',
+    cloudfrontPrivateKey: (process.env.AWS_CLOUDFRONT_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+    /** Umur presigned URL unggah dan CloudFront signed URL, dalam detik. */
+    umurTautanDetik: Number(process.env.AWS_UMUR_TAUTAN_DETIK || 600),
+  },
+
+  /**
+   * Amazon Bedrock sebagai penyedia AI (PRD F3 — AI Brief Judge), di samping
+   * Gemini/OpenRouter/Anthropic. Modelnya WAJIB yang mendukung tool use /
+   * structured output (mis. Amazon Nova atau Claude). Kosong = Bedrock mati.
+   */
+  bedrock: {
+    modelId: process.env.BEDROCK_MODEL_ID || '',
+    region: process.env.BEDROCK_REGION || process.env.AWS_REGION_ANALISIS || 'ap-southeast-1',
   },
 
   /**

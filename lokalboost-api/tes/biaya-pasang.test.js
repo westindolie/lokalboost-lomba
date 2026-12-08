@@ -22,6 +22,7 @@ process.env.DB_PATH = dbSementara
 process.env.NODE_ENV = 'test'
 process.env.BOCORKAN_OTP = 'true'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.KOMISI_PERSEN = '5'
 process.env.BIAYA_PASANG_KAMPANYE = '10000'
 // Mulai tanpa Midtrans (simulasi); bagian kedua menyalakannya lewat config.

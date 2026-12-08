@@ -25,7 +25,7 @@ process.env.MODE_DEMO = 'true'
 // Snapshot selalu berkas lokal murni. Saat build Vercel env Turso ikut terbaca,
 // dan tanpa baris ini db.js masuk mode replika: seed menulis puluhan ribu
 // baris satu per satu lewat jaringan ke Turso (build tertahan belasan menit).
-for (const k of ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'LIBSQL_URL', 'LIBSQL_AUTH_TOKEN']) delete process.env[k]
+for (const k of ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'LIBSQL_URL', 'LIBSQL_AUTH_TOKEN', 'SUPABASE_DB_URL', 'DATABASE_URL']) delete process.env[k]
 const mulai = Date.now()
 await import('./seed.js')
 const { db } = await import('./lib/db.js')

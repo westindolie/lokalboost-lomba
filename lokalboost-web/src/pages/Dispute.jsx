@@ -10,6 +10,7 @@ import { MemuatBlok, GalatMuat } from '../components/Muat.jsx'
 import { tekan, EASE, DUR } from '../motion.js'
 import { ribuan, persen, tanggal, statusSengketa } from '../format.js'
 import { api, useApi } from '../api.js'
+import LaporanVerifikasi from '../components/LaporanVerifikasi.jsx'
 import { Scale, Shield, Check, Clock, Doc, ArrowRight, Eye, Info } from '../components/icons.jsx'
 
 /**
@@ -154,6 +155,7 @@ export default function Dispute() {
   const [kampanyeId, setKampanyeId] = useState('')
   const [dipilih, setDipilih] = useState('')
   const [kronologi, setKronologi] = useState('')
+  const [videoId, setVideoId] = useState('')
   const [terkirim, setTerkirim] = useState(null)
   const [galatKirim, setGalatKirim] = useState('')
   const [sibuk, setSibuk] = useState(false)
@@ -168,6 +170,15 @@ export default function Dispute() {
   const kampanyeSaya = adalahUmkm
     ? kampanyeUmkm.data?.kampanye || []
     : kampanyeKreator.data?.kampanye || []
+
+  // Video di kampanye terpilih, untuk dipilih saat menyengketakan
+  // "video tidak sesuai brief" (UMKM) — bukti Laporan Verifikasi ikut tertaut.
+  const videoKampanye = useApi(
+    () => api.video({ kampanyeId }),
+    [kampanyeId],
+    { aktif: Boolean(kampanyeId) && adalahUmkm },
+  )
+  const videoList = videoKampanye.data?.video || []
 
   const relevan = ALASAN.filter((a) => a.untuk === peran || a.untuk === 'semua')
 
@@ -184,6 +195,7 @@ export default function Dispute() {
         kampanyeId,
         kategori: dipilih,
         alasan: kronologi,
+        ...(videoId ? { videoId } : {}),
       })
       setTerkirim(hasil)
       riwayat.muatUlang()
@@ -280,6 +292,7 @@ export default function Dispute() {
                       setTerkirim(null)
                       setDipilih('')
                       setKronologi('')
+                      setVideoId('')
                     }}
                     className="btn-outline px-5 py-2.5"
                   >
@@ -354,6 +367,28 @@ export default function Dispute() {
                     </div>
                   </Goyang>
                 </div>
+
+                {dipilih === 'video_tidak_sesuai_brief' && (
+                  <div className="mt-5">
+                    <label className="label" htmlFor="video-sengketa">Video yang Disengketakan</label>
+                    <select
+                      id="video-sengketa"
+                      className="input"
+                      value={videoId}
+                      onChange={(e) => setVideoId(e.target.value)}
+                    >
+                      <option value="">Pilih video (opsional)…</option>
+                      {videoList.map((v) => (
+                        <option key={v.id} value={v.id}>{v.judul}</option>
+                      ))}
+                    </select>
+                    {videoId && (
+                      <p className="field-help">
+                        Laporan Verifikasi (AWS) video ini akan ikut terlampir sebagai bukti terstruktur.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-5">
                   <label className="label" htmlFor="kronologi">Kronologi Singkat</label>
@@ -498,6 +533,8 @@ export default function Dispute() {
                           ({persen(r.bukti.antiFraud.persenDisaring)}%).
                         </p>
                       )}
+
+                      {r.videoId && <LaporanVerifikasi videoId={r.videoId} />}
 
                       <p className="mt-3 flex items-center gap-1.5 text-xs text-ink-muted">
                         <Clock size={12} /> Diajukan {r.pengaju} · {tanggal(r.dibuatPada)}

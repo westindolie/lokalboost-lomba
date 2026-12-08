@@ -25,6 +25,7 @@ process.env.NODE_ENV = 'test'
 process.env.BIAYA_PASANG_KAMPANYE = '0'
 process.env.BOCORKAN_OTP = 'true'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.KOMISI_PERSEN = '5'
 const KUNCI_SERVER = 'SB-Mid-server-TES-rahasia'
 process.env.MIDTRANS_SERVER_KEY = KUNCI_SERVER

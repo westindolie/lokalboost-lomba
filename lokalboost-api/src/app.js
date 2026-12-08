@@ -23,6 +23,8 @@ import { rutaSengketa } from './routes/sengketa.js'
 import { rutaAi } from './routes/ai.js'
 import { rutaDashboard } from './routes/dashboard.js'
 import { rutaAdmin } from './routes/admin.js'
+import { s3Aktif, bedrockAktif } from './services/aws.js'
+import { verifikasiAktif } from './services/verifikasi-video.js'
 
 /**
  * Cocokkan Origin dengan daftar izin. Entri boleh ditulis sebagai pola
@@ -128,7 +130,17 @@ export function buatApp() {
   app.use(bacaPengguna)
 
   app.get('/api/kesehatan', (_req, res) =>
-    res.json({ status: 'sehat', waktu: new Date().toISOString(), versi: '1.0.0', batasUnggahMb: config.batasUnggahMb, modeDemo: config.modeDemo }),
+    res.json({
+      status: 'sehat',
+      waktu: new Date().toISOString(),
+      versi: '1.0.0',
+      batasUnggahMb: config.batasUnggahMb,
+      modeDemo: config.modeDemo,
+      // Status integrasi AWS (PRD F1/F2/F3). Frontend memakai ini untuk
+      // memunculkan opsi unggah langsung dan kartu Laporan Verifikasi hanya
+      // bila layanannya benar-benar aktif di server.
+      aws: { s3: s3Aktif(), verifikasi: verifikasiAktif(), bedrock: bedrockAktif() },
+    }),
   )
 
   // Rute akun adalah satu-satunya yang bisa dipanggil tanpa token sekaligus

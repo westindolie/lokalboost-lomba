@@ -4,6 +4,7 @@ import { MemuatBlok } from './Muat.jsx'
 import { StatusChip } from './ui.jsx'
 import { ribuan } from '../format.js'
 import { Video, Shield, Check, Sparkles } from './icons.jsx'
+import LaporanVerifikasi from './LaporanVerifikasi.jsx'
 
 const KECOCOKAN = {
   cocok: { label: 'Sesuai kampanye', tone: 'success' },
@@ -103,6 +104,8 @@ export default function VideoKreatorUmkm({ kampanyeId }) {
                 {v.berkas && (
                   <video src={v.berkas} controls preload="metadata" className="mt-3 max-h-80 w-full rounded-lg bg-black" />
                 )}
+
+                {v.s3Key && <LaporanVerifikasi videoId={v.id} />}
 
                 {tautan && (
                   <div className="mt-3 space-y-3">

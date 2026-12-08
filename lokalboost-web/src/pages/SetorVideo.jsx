@@ -8,9 +8,10 @@ import StatusReward from '../components/StatusReward.jsx'
 import { MemuatBlok, GalatMuat } from '../components/Muat.jsx'
 import { tekan } from '../motion.js'
 import { ribuan, rupiah, tanggal, waktuLalu } from '../format.js'
-import { api, useApi } from '../api.js'
+import { api, useApi, unggahKePresign } from '../api.js'
 import { useSesi } from '../sesi.jsx'
-import { Play, Sparkles, Info, Check, Eye, Shield } from '../components/icons.jsx'
+import LaporanVerifikasi from '../components/LaporanVerifikasi.jsx'
+import { Play, Sparkles, Info, Check, Eye, Shield, Upload } from '../components/icons.jsx'
 
 /**
  * Setor Video & Reward (pengganti Unggah Video, 18 Okt 2026).
@@ -28,6 +29,17 @@ const KECOCOKAN = {
   tidak_cocok: { label: 'Tidak sesuai', tone: 'danger' },
 }
 const PLATFORM = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube' }
+
+/** Baca durasi video dari metadata berkas (untuk unggah langsung F1). */
+function bacaDurasi(berkas) {
+  return new Promise((selesai) => {
+    const v = document.createElement('video')
+    v.preload = 'metadata'
+    v.onloadedmetadata = () => selesai(Math.max(0, Math.round(v.duration || 0)))
+    v.onerror = () => selesai(0)
+    v.src = URL.createObjectURL(berkas)
+  })
+}
 
 function HasilKecocokan({ video, modeDemo }) {
   const h = video.kecocokanHasil || {}
@@ -92,6 +104,16 @@ function KartuVideo({ v, onBerubah }) {
     }
   }
 
+  const putar = async () => {
+    setGalat('')
+    try {
+      const r = await api.videoPutar(v.id)
+      if (r.url) window.open(r.url, '_blank', 'noopener')
+    } catch (e) {
+      setGalat(e.message)
+    }
+  }
+
   return (
     <div className="rounded-xl bg-cream-100 px-4 py-4">
       <div className="flex flex-wrap items-start gap-4">
@@ -114,6 +136,11 @@ function KartuVideo({ v, onBerubah }) {
             <a href={v.url} target="_blank" rel="noreferrer noopener" className="text-xs font-semibold text-navy underline">
               Buka video
             </a>
+          )}
+          {v.s3Key && (
+            <button type="button" onClick={putar} className="text-xs font-semibold text-navy underline">
+              Putar video (CloudFront)
+            </button>
           )}
         </div>
         {v.moderasi === 'revisi' ? (
@@ -151,6 +178,7 @@ function KartuVideo({ v, onBerubah }) {
           </button>
         </div>
       )}
+      {v.s3Key && <LaporanVerifikasi videoId={v.id} bolehJalankan />}
       {galat && <p role="alert" className="mt-2 text-xs text-danger">{galat}</p>}
     </div>
   )
@@ -191,6 +219,16 @@ export default function SetorVideo() {
   const [galat, setGalat] = useState('')
   const [hasil, setHasil] = useState(null)
 
+  // F1 — unggah langsung ke S3 (PRD). Hanya tampil bila AWS aktif di server.
+  const kesehatan = useApi(() => api.kesehatan(), [])
+  const awsS3 = Boolean(kesehatan.data?.aws?.s3)
+  const [mode, setMode] = useState('tautan') // 'tautan' | 'unggah'
+  const [berkas, setBerkas] = useState(null)
+  const [progres, setProgres] = useState(0)
+  const [sibukUnggah, setSibukUnggah] = useState(false)
+  const [galatUnggah, setGalatUnggah] = useState('')
+  const [hasilUnggah, setHasilUnggah] = useState(null)
+
   const muatUlang = () => {
     detail.muatUlang()
     videoKampanye.muatUlang()
@@ -215,6 +253,52 @@ export default function SetorVideo() {
       setGalat(err.message)
     } finally {
       setSibuk(false)
+    }
+  }
+
+  const pilihBerkas = (e) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    setBerkas(f)
+    setGalatUnggah('')
+    setProgres(0)
+    if (!judul.trim()) setJudul(f.name.replace(/\.[^.]+$/, '').slice(0, 120))
+  }
+
+  const unggah = async (e) => {
+    e.preventDefault()
+    if (!berkas) {
+      setGalatUnggah('Pilih berkas video dulu.')
+      return
+    }
+    setSibukUnggah(true)
+    setGalatUnggah('')
+    setHasilUnggah(null)
+    setProgres(0)
+    try {
+      const presign = await api.presignVideo({
+        kampanyeId,
+        judul: judul.trim() || berkas.name,
+        namaBerkas: berkas.name,
+        tipe: berkas.type || 'video/mp4',
+        ukuran: berkas.size,
+      })
+      await unggahKePresign(presign.url, berkas, setProgres)
+      const durasi = await bacaDurasi(berkas)
+      const selesai = await api.selesaiUploadVideo({
+        kampanyeId,
+        judul: presign.judul,
+        key: presign.key,
+        ...(durasi > 0 ? { durasiDetik: durasi } : {}),
+      })
+      setHasilUnggah(selesai)
+      setBerkas(null)
+      setJudul('')
+      muatUlang()
+    } catch (err) {
+      setGalatUnggah(err.message)
+    } finally {
+      setSibukUnggah(false)
     }
   }
 
@@ -263,8 +347,33 @@ export default function SetorVideo() {
           </div>
 
           <motion.div variants={stagger} initial="initial" animate="animate" className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
-            {/* Kiri: setor tautan */}
+            {/* Kiri: setor tautan / unggah langsung */}
             <div className="min-w-0 space-y-6 lg:col-span-3">
+              {/* Pilih cara setor */}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode('tautan')}
+                  className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                    mode === 'tautan' ? 'bg-navy text-white' : 'bg-cream-200 text-ink-soft hover:bg-cream-300'
+                  }`}
+                >
+                  Setor Tautan
+                </button>
+                {awsS3 && (
+                  <button
+                    type="button"
+                    onClick={() => setMode('unggah')}
+                    className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                      mode === 'unggah' ? 'bg-navy text-white' : 'bg-cream-200 text-ink-soft hover:bg-cream-300'
+                    }`}
+                  >
+                    Unggah Langsung
+                  </button>
+                )}
+              </div>
+
+              {mode === 'tautan' ? (
               <motion.form variants={fadeUp} onSubmit={setor} className="card p-6">
                 <h2 className="section-title">Tempel Tautan Video</h2>
                 <p className="mt-1 text-sm text-ink-soft">
@@ -318,6 +427,77 @@ export default function SetorVideo() {
                   {!kampanyeSaya.data?.modeDemo && <li className="flex gap-1.5"><Shield size={13} className="mt-0.5 shrink-0" /> Kenaikan views yang tidak wajar ditahan sampai ditinjau admin.</li>}
                 </ul>
               </motion.form>
+              ) : (
+              <motion.form variants={fadeUp} onSubmit={unggah} className="card p-6">
+                <h2 className="flex items-center gap-2 section-title">
+                  <Upload size={18} /> Unggah Langsung ke AWS
+                </h2>
+                <p className="mt-1 text-sm text-ink-soft">
+                  Unggah berkas video dari perangkat Anda langsung ke Amazon S3, tanpa melewati batas ~4,5 MB
+                  function Vercel. Setelah tersimpan, video bisa dianalisis AWS (Transcribe + Rekognition + Bedrock).
+                </p>
+
+                <label className="label mt-5" htmlFor="berkas-video">Berkas video</label>
+                <input
+                  id="berkas-video"
+                  type="file"
+                  accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                  onChange={pilihBerkas}
+                  disabled={!berjalan || sibukUnggah}
+                  className="input"
+                />
+                <p className="field-help">
+                  Format MP4, MOV, atau WebM, maksimal {kesehatan.data?.batasUnggahMb || 200} MB.
+                </p>
+
+                <label className="label mt-4" htmlFor="judul-unggah">Judul video</label>
+                <input
+                  id="judul-unggah"
+                  value={judul}
+                  onChange={(e) => setJudul(e.target.value)}
+                  placeholder="Mis. Promo Bakso Aci Mbak Sari"
+                  className="input"
+                  disabled={!berjalan || sibukUnggah}
+                />
+
+                {progres > 0 && progres < 100 && (
+                  <div className="mt-4">
+                    <div className="flex justify-between text-xs text-ink-soft">
+                      <span>Mengunggah ke S3…</span>
+                      <span>{progres}%</span>
+                    </div>
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-black/10">
+                      <div className="h-full rounded-full bg-navy transition-all" style={{ width: `${progres}%` }} />
+                    </div>
+                  </div>
+                )}
+
+                {!berjalan && kampanye && (
+                  <p className="mt-4 rounded-lg bg-cream-100 px-4 py-3 text-sm text-ink-soft">
+                    Kampanye ini sudah tidak berjalan, jadi tidak menerima video baru.
+                  </p>
+                )}
+                {galatUnggah && (
+                  <p role="alert" className="mt-4 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">{galatUnggah}</p>
+                )}
+
+                <div className="mt-5 flex justify-end">
+                  <motion.button {...tekan} type="submit" disabled={sibukUnggah || !berjalan || !berkas} className="btn-primary px-5 py-2.5 disabled:opacity-60">
+                    {sibukUnggah ? (progres > 0 ? `Mengunggah ${progres}%…` : 'Menyiapkan…') : 'Unggah Video'}
+                  </motion.button>
+                </div>
+              </motion.form>
+              )}
+
+              {hasilUnggah && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-2xl bg-navy p-6"
+                >
+                  <p className="text-sm font-semibold text-gold">{hasilUnggah.pesan}</p>
+                </motion.div>
+              )}
 
               <AnimatePresence>
                 {hasil && (

@@ -19,6 +19,7 @@ process.env.DB_PATH = path.join(os.tmpdir(), `lokalboost-profil-${Date.now()}.db
 process.env.NODE_ENV = 'test'
 process.env.BOCORKAN_OTP = 'true'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.MIDTRANS_SERVER_KEY = ''
 process.env.SCRAPECREATORS_API_KEY = 'kunci-tes'
 process.env.SCRAPECREATORS_BASE_URL = 'http://penyedia.palsu'

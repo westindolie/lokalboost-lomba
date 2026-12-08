@@ -25,6 +25,7 @@ process.env.BIAYA_PASANG_KAMPANYE = '0'
 process.env.BOCORKAN_OTP = 'true'
 // Tes selalu memakai berkas sementara, tidak pernah basis data Turso sungguhan.
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 // Setor dana simulasi. Midtrans diuji terpisah di midtrans.test.js.
 process.env.MIDTRANS_SERVER_KEY = ''
 process.env.KOMISI_PERSEN = '5'

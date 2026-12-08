@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { db } from '../lib/db.js'
 import { wajibLogin, wajibPeran } from '../lib/auth.js'
-import { bungkus, galat403, galat404, galat409, sekarang, wajibAda } from '../lib/util.js'
+import { bungkus, galat400, galat403, galat404, galat409, sekarang, wajibAda } from '../lib/util.js'
 import { batalkanPenyaringan, laporanAntiFraud } from '../services/antifraud.js'
 import { bayarPemulihan } from '../services/escrow.js'
 import { statistikKampanye } from '../services/laporan.js'
@@ -62,6 +62,15 @@ rutaSengketa.post(
 
     const kategori = KATEGORI.includes(b.kategori) ? b.kategori : 'lainnya'
 
+    // Video yang disengketakan (opsional): wajib milik kampanye yang sama,
+    // supaya bukti Laporan Verifikasi yang ditautkan tidak mungkin video orang lain.
+    let videoId = null
+    if (b.videoId) {
+      const v = db.prepare('SELECT id, kampanye_id FROM video WHERE id = ?').get(b.videoId)
+      if (!v || v.kampanye_id !== k.id) throw galat400('Video yang disengketakan tidak ditemukan di kampanye ini.')
+      videoId = v.id
+    }
+
     // Bukti otomatis: potret angka anti-fraud pada saat sengketa diajukan.
     const bukti = JSON.stringify({
       dipotretPada: sekarang(),
@@ -71,10 +80,10 @@ rutaSengketa.post(
 
     const hasil = db
       .prepare(
-        `INSERT INTO sengketa (kampanye_id, pengaju_id, kategori, alasan, bukti)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO sengketa (kampanye_id, pengaju_id, video_id, kategori, alasan, bukti)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(k.id, req.pengguna.id, kategori, b.alasan, bukti)
+      .run(k.id, req.pengguna.id, videoId, kategori, b.alasan, bukti)
 
     // UMKM yang mengajukan: semua kreator peserta diberi tahu, karena
     // sengketa terbuka menahan pencairan reward seluruh kampanye.
@@ -125,6 +134,7 @@ rutaSengketa.get(
       sengketa: daftar.map((s) => ({
         id: s.id,
         kampanyeId: s.kampanye_id,
+        videoId: s.video_id,
         namaKampanye: s.nama_kampanye,
         pengaju: s.nama_pengaju,
         kategori: s.kategori,
@@ -163,6 +173,7 @@ rutaSengketa.get(
       sengketa: {
         id: s.id,
         kampanyeId: s.kampanye_id,
+        videoId: s.video_id,
         kategori: s.kategori,
         alasan: s.alasan,
         status: s.status,

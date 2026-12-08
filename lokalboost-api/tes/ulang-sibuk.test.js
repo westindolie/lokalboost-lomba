@@ -18,6 +18,7 @@ const dbSementara = path.join(os.tmpdir(), `lokalboost-sibuk-${Date.now()}.db`)
 process.env.DB_PATH = dbSementara
 process.env.NODE_ENV = 'test'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 // Setor dana simulasi. Midtrans diuji terpisah di midtrans.test.js.
 process.env.MIDTRANS_SERVER_KEY = ''
 

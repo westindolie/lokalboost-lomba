@@ -14,6 +14,7 @@ import os from 'node:os'
 process.env.DB_PATH = path.join(os.tmpdir(), `lokalboost-match-${Date.now()}.db`)
 process.env.NODE_ENV = 'test'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 // Setor dana simulasi. Midtrans diuji terpisah di midtrans.test.js.
 process.env.MIDTRANS_SERVER_KEY = ''
 

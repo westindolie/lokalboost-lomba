@@ -16,6 +16,7 @@ process.env.NVIDIA_API_KEY = ''
 process.env.OPENROUTER_API_KEY = ''
 process.env.ANTHROPIC_API_KEY = ''
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.DB_PATH = `${process.env.TEMP || '/tmp'}/lokalboost-kamus-${Date.now()}.db`
 
 const { SLANG, TEMPLATE_HOOK } = await import('../src/data/kamus-hook.js')

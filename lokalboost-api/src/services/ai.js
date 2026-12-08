@@ -3,6 +3,7 @@ import OpenAI from 'openai'
 import { config } from '../config.js'
 import { rupiah } from '../lib/util.js'
 import { bahanHookUntukPrompt, poinHookCadangan } from './kamus-hook.js'
+import { bedrockAktif, bedrockConverse } from './aws.js'
 
 /**
  * Fitur AI generatif: Script & Content Generator, Auto-Report Summary,
@@ -97,10 +98,11 @@ export const penyediaAi = () => {
     }
   }
   if (klienAnthropic) return { nama: 'anthropic', model: config.anthropic.model }
+  if (bedrockAktif()) return { nama: 'bedrock', model: config.bedrock.modelId }
   return null
 }
 
-export const aiAktif = () => Boolean(penyediaTerurut().length || klienAnthropic)
+export const aiAktif = () => Boolean(penyediaTerurut().length || klienAnthropic || bedrockAktif())
 
 /**
  * Kenapa `max_tokens` di sini terasa terlalu besar untuk keluaran sependek
@@ -143,6 +145,16 @@ async function tanyaAnthropic({ sistem, permintaan, skema, maksToken }) {
   const teks = respons.content.find((b) => b.type === 'text')?.text
   if (!teks) throw new Error('Model tidak mengembalikan teks')
   return JSON.parse(teks)
+}
+
+/**
+ * Amazon Bedrock: Converse API dengan tool use untuk memaksa JSON terstruktur.
+ * Jalur ini terpisah dari `tanyaAnthropic`/`tanyaKompatibelOpenAI` karena
+ * Bedrock punya API sendiri; hasilnya sudah objek (bukan teks), jadi tinggal
+ * divalidasi tipis sebelum dikembalikan ke pemanggil `tanyaModel`.
+ */
+async function tanyaBedrock({ sistem, permintaan, skema, namaSkema, maksToken }) {
+  return bedrockConverse({ sistem, permintaan, skema, namaSkema, maksToken })
 }
 
 /**
@@ -373,8 +385,17 @@ export async function tanyaModel({ sistem, permintaan, skema, namaSkema, maksTok
     }
   }
 
+  if (bedrockAktif()) {
+    try {
+      const isi = await tanyaBedrock(argumen)
+      return { isi, penyedia: 'bedrock', model: config.bedrock.modelId }
+    } catch (e) {
+      galatnya.push(`bedrock: ${jelaskanGalat(e)}`)
+    }
+  }
+
   if (!galatnya.length) {
-    throw new Error('NARA_API_KEY, OPENROUTER_API_KEY, atau ANTHROPIC_API_KEY belum diatur')
+    throw new Error('NARA_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, atau BEDROCK_MODEL_ID belum diatur')
   }
   throw new Error(`semua penyedia gagal — ${galatnya.join(' | ')}`)
 }

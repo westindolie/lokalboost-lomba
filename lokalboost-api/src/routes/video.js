@@ -11,6 +11,8 @@ import { BATAS_TRANSKRIP_BYTE, prosesSuaraVideo } from '../services/ai.js'
 import { kirimNotifikasi } from '../services/notifikasi.js'
 import { periksaBagian } from '../services/moderasi-kampanye.js'
 import { bacaVideo, hapusVideo, jenisVideo, simpanVideo, tautanVideo } from '../lib/penyimpanan-video.js'
+import { MIME_VIDEO_AWS, hapusObject, headObject, presignUpload, s3Aktif, tautanPutar } from '../services/aws.js'
+import { jalankanVerifikasi, laporanVideo, verifikasiAktif } from '../services/verifikasi-video.js'
 import { adalahPeserta } from '../services/reward.js'
 import { prosesPembayaran } from '../services/escrow.js'
 import {
@@ -74,6 +76,8 @@ function bentukVideo(v) {
     kreator: db.prepare('SELECT nama FROM pengguna WHERE id = ?').get(v.kreator_id)?.nama || null,
     judul: v.judul,
     berkas: tautanVideo(v.berkas),
+    s3Key: v.s3_key || null,
+    ukuranByte: v.ukuran_byte || null,
     durasiDetik: v.durasi_detik,
     status: v.status,
     moderasi: v.moderasi,
@@ -144,6 +148,149 @@ rutaVideo.post(
       pesan: 'Video diterima. AI sedang memproses subtitle dan membersihkan suara.',
       video: bentukVideo(db.prepare('SELECT * FROM video WHERE id = ?').get(id)),
     })
+  }),
+)
+
+// ---------------------------------------------------------------------
+//  Integrasi AWS — F1 (presigned upload ke S3) + F2/F3 (verifikasi)
+// ---------------------------------------------------------------------
+
+const EKSTENSI_DARI_TIPE = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+}
+
+/**
+ * POST /api/video/presign  Body: { kampanyeId, judul, namaBerkas, tipe, ukuran }
+ * Buat presigned PUT URL ke S3 supaya browser mengunggah langsung (PRD F1),
+ * tanpa melewati function Vercel yang dibatasi ~4,5 MB. Berlaku 10 menit.
+ */
+rutaVideo.post(
+  '/presign',
+  wajibPeran('kreator'),
+  batasLaju({
+    maks: 30,
+    detik: 600,
+    kunci: (req) => req.pengguna?.id && `presign:${req.pengguna.id}`,
+    pesan: 'Terlalu banyak permintaan unggah. Tunggu beberapa menit lalu coba lagi.',
+  }),
+  bungkus(async (req, res) => {
+    if (!s3Aktif()) throw galat409('Unggah langsung ke AWS belum aktif di server ini.')
+    const b = wajibAda(req.body, ['kampanyeId', 'judul', 'namaBerkas', 'tipe', 'ukuran'])
+    const kampanye = db.prepare('SELECT * FROM kampanye WHERE id = ?').get(b.kampanyeId)
+    if (!kampanye) throw galat404('Kampanye tidak ditemukan.')
+    if (!adalahPeserta(kampanye.id, req.pengguna.id)) throw galat403('Anda belum bergabung di kampanye ini.')
+    if (kampanye.status === 'selesai') throw galat409('Kampanye ini sudah selesai.')
+    if (!MIME_VIDEO_AWS.has(b.tipe)) throw galat400('Tipe berkas harus video/mp4, video/quicktime, atau video/webm.')
+
+    const ukuran = Number(b.ukuran)
+    if (!Number.isFinite(ukuran) || ukuran <= 0) throw galat400('Ukuran berkas tidak valid.')
+    if (ukuran > config.batasUnggahMb * 1024 * 1024) {
+      throw galat400(`Berkas maksimal ${config.batasUnggahMb} MB.`)
+    }
+
+    const ekstensi = EKSTENSI_DARI_TIPE[b.tipe] || 'mp4'
+    const hasil = await presignUpload({
+      kampanyeId: kampanye.id,
+      kreatorId: req.pengguna.id,
+      contentType: b.tipe,
+      ekstensi,
+    })
+
+    res.json({ url: hasil.url, key: hasil.key, judul: pastikanTeks(b.judul, 'Judul video', { min: 3, maks: 120 }) })
+  }),
+)
+
+/**
+ * POST /api/video/selesai  Body: { kampanyeId, judul, key, durasiDetik? }
+ * Konfirmasi bahwa unggahan langsung ke S3 sudah selesai: backend memastikan
+ * objeknya ada (HeadObject), menyimpan key di kolom `video.s3_key`, lalu
+ * menyiapkan Laporan Verifikasi (F2/F3). Analisisnya tidak memblokir respons:
+ * Transcribe/Rekognition Video butuh waktu > 30 detik, jadi di Vercel dipicu
+ * lewat POST /api/video/:id/verifikasi setelahnya.
+ */
+rutaVideo.post(
+  '/selesai',
+  wajibPeran('kreator'),
+  bungkus(async (req, res) => {
+    if (!s3Aktif()) throw galat409('Unggahan langsung ke AWS belum aktif di server ini.')
+    const b = wajibAda(req.body, ['kampanyeId', 'judul', 'key'])
+    const kampanye = db.prepare('SELECT * FROM kampanye WHERE id = ?').get(b.kampanyeId)
+    if (!kampanye) throw galat404('Kampanye tidak ditemukan.')
+    if (!adalahPeserta(kampanye.id, req.pengguna.id)) throw galat403('Anda belum bergabung di kampanye ini.')
+    if (kampanye.status === 'selesai') throw galat409('Kampanye ini sudah selesai.')
+
+    const meta = await headObject(b.key)
+    if (!meta.ukuran) throw galat409('Objek video tidak ditemukan di penyimpanan. Ulangi unggahan.')
+
+    const id = buatId('vid')
+    const durasi = Number(b.durasiDetik) || 30
+    const judul = pastikanTeks(b.judul, 'Judul video', { min: 3, maks: 120 })
+
+    db.prepare(
+      `INSERT INTO video (id, kampanye_id, kreator_id, judul, s3_key, ukuran_byte, durasi_detik, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'diproses')`,
+    ).run(id, kampanye.id, req.pengguna.id, judul, b.key, meta.ukuran, durasi)
+
+    const video = db.prepare('SELECT * FROM video WHERE id = ?').get(id)
+    kirimNotifikasi(kampanye.umkm_id, {
+      jenis: 'kampanye',
+      judul: 'Video promosi sudah diunggah',
+      isi: `${req.pengguna.nama} mengunggah "${judul}" untuk kampanye "${kampanye.nama}".`,
+      tautan: `/umkm/kampanye/${kampanye.id}/laporan`,
+    })
+
+    res.status(201).json({
+      pesan: verifikasiAktif()
+        ? 'Video diterima. Buka Laporan Verifikasi untuk menjalankan analisis AWS.'
+        : 'Video diterima dan tersimpan di penyimpanan AWS.',
+      video: bentukVideo(video),
+    })
+  }),
+)
+
+/**
+ * GET /api/video/:id/putar — CloudFront signed URL untuk memutar video private.
+ * Hanya UMKM pemilik kampanye, kreator terkait, dan admin.
+ */
+rutaVideo.get(
+  '/:id/putar',
+  bungkus(async (req, res) => {
+    const v = db.prepare('SELECT * FROM video WHERE id = ?').get(req.params.id)
+    if (!v || !bolehLihatSemua(req.pengguna, v)) throw galat404('Video tidak ditemukan.')
+    if (!v.s3_key) throw galat409('Video ini tidak disimpan di AWS.')
+    const url = await tautanPutar(v.s3_key)
+    if (!url) throw galat409('Penyimpanan AWS belum diatur (AWS_S3_BUCKET).')
+    res.json({ url })
+  }),
+)
+
+/**
+ * GET /api/video/:id/verifikasi — ambil Laporan Verifikasi (F2/F3).
+ * POST /api/video/:id/verifikasi — jalankan/ulangi analisis AWS.
+ */
+rutaVideo.get(
+  '/:id/verifikasi',
+  bungkus(async (req, res) => {
+    const v = db.prepare('SELECT * FROM video WHERE id = ?').get(req.params.id)
+    if (!v || (!tampakPublik(v) && !bolehLihatSemua(req.pengguna, v))) throw galat404('Video tidak ditemukan.')
+    res.json({ video: bentukVideo(v), verifikasi: laporanVideo(v.id) })
+  }),
+)
+
+rutaVideo.post(
+  '/:id/verifikasi',
+  wajibPeran('kreator', 'admin'),
+  bungkus(async (req, res) => {
+    const v = db.prepare('SELECT * FROM video WHERE id = ?').get(req.params.id)
+    if (!v) throw galat404('Video tidak ditemukan.')
+    if (v.kreator_id !== req.pengguna.id && req.pengguna.peran !== 'admin') throw galat403()
+    if (!v.s3_key) throw galat409('Video ini tidak disimpan di AWS.')
+    if (!verifikasiAktif()) throw galat409('Analisis AWS belum aktif (AWS_S3_BUCKET + AWS_ACCESS_KEY_ID kosong).')
+
+    await jalankanVerifikasi(v)
+    res.json({ video: bentukVideo(db.prepare('SELECT * FROM video WHERE id = ?').get(v.id)), verifikasi: laporanVideo(v.id) })
   }),
 )
 
@@ -432,6 +579,13 @@ rutaVideo.delete(
     if (jumlah > 0) throw galat400('Video yang sudah punya tayangan tidak bisa dihapus.')
 
     await hapusVideo(v.berkas)
+    if (v.s3_key) {
+      try {
+        await hapusObject(v.s3_key)
+      } catch (e) {
+        console.warn(`[VIDEO] Hapus objek S3 ${v.s3_key} gagal — ${e.message}`)
+      }
+    }
     db.prepare('DELETE FROM video WHERE id = ?').run(v.id)
     res.json({ pesan: 'Video dihapus.' })
   }),

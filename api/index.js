@@ -26,17 +26,22 @@ const snapshot = path.join(akar, 'lokalboost-api', 'demo', 'lokalboost-demo.db')
 process.env.NODE_ENV ||= 'production'
 process.env.FOLDER_UNGGAHAN ||= '/tmp/unggahan'
 
+const pakaiSupabase = Boolean(process.env.SUPABASE_DB_URL || process.env.DATABASE_URL)
 const pakaiTurso =
   process.env.PAKAI_TURSO !== 'false' &&
   Boolean(process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL)
 
-if (pakaiTurso) {
+if (pakaiSupabase) {
+  // Data asli tinggal di Supabase (Postgres). lib/db.js memakai worker Postgres
+  // dan tidak menyentuh berkas di /tmp, jadi mode demo TIDAK aktif.
+  process.env.DB_PATH ||= '/tmp/lokalboost-pg.db'
+} else if (pakaiTurso) {
   // Data asli tinggal di Turso; berkas di /tmp hanya replika yang disinkron
   // di awal setiap permintaan (lihat lib/db.js dan app.js).
   process.env.DB_PATH ||= '/tmp/lokalboost-replika.db'
 } else {
-  // Tanpa Turso: tiap instance memakai salinan data contoh sendiri. Tulisan
-  // bisa tidak terlihat oleh instance lain, jadi frontend memasang pita demo.
+  // Tanpa Turso/Supabase: tiap instance memakai salinan data contoh sendiri.
+  // Tulisan bisa tidak terlihat oleh instance lain, jadi frontend memasang pita demo.
   process.env.DB_PATH ||= '/tmp/lokalboost.db'
   process.env.MODE_DEMO = 'true'
   if (!fs.existsSync(process.env.DB_PATH)) {

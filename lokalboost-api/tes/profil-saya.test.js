@@ -19,6 +19,7 @@ process.env.FOLDER_UNGGAHAN = folderUnggahan
 process.env.NODE_ENV = 'test'
 process.env.BOCORKAN_OTP = 'true'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.MIDTRANS_SERVER_KEY = ''
 process.env.BLOB_READ_WRITE_TOKEN = ''
 

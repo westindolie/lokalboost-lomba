@@ -19,6 +19,7 @@ process.env.NODE_ENV = 'test'
 process.env.BIAYA_PASANG_KAMPANYE = '0'
 process.env.BOCORKAN_OTP = 'true'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 process.env.MIDTRANS_SERVER_KEY = ''
 process.env.KOMISI_PERSEN = '0'
 // ScrapeCreators dipalsukan di bawah; kuncinya hanya supaya jalurnya aktif.

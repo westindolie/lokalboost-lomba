@@ -291,6 +291,9 @@ CREATE TABLE IF NOT EXISTS video (
   kreator_id    TEXT NOT NULL REFERENCES pengguna(id) ON DELETE CASCADE,
   judul         TEXT NOT NULL,
   berkas        TEXT,                       -- path relatif di folder unggahan/
+  -- Integrasi AWS (PRD F1): key objek di bucket S3 private, bukan path/URL.
+  s3_key        TEXT,
+  ukuran_byte   INTEGER,
   durasi_detik  INTEGER NOT NULL DEFAULT 30,
   status        TEXT NOT NULL DEFAULT 'diproses'
                   CHECK (status IN ('diproses','tayang','ditolak')),
@@ -339,6 +342,30 @@ CREATE TABLE IF NOT EXISTS tayangan (
 );
 CREATE INDEX IF NOT EXISTS idx_tayangan_kampanye ON tayangan (kampanye_id, waktu);
 CREATE INDEX IF NOT EXISTS idx_tayangan_ip ON tayangan (video_id, ip_hash);
+
+-- Laporan verifikasi video (PRD F2/F3): bukti terstruktur dari AWS
+-- Transcribe + Rekognition + Bedrock (Brief Judge). Satu baris per video.
+-- `status` mengikuti alur: antre -> proses -> selesai | gagal | perlu_tinjau_manual.
+-- `transkrip` disimpan sebagai JSON { teks, segmen[] } supaya timestamp ucapan
+-- tetap bisa diklik di pemutar; hasil lain (label, moderasi, teks layar,
+-- alasan brief) juga berupa JSON.
+CREATE TABLE IF NOT EXISTS verifikasi_video (
+  id                TEXT PRIMARY KEY,
+  video_id          TEXT NOT NULL REFERENCES video(id) ON DELETE CASCADE,
+  status            TEXT NOT NULL DEFAULT 'antre'
+                      CHECK (status IN ('antre','proses','selesai','gagal','perlu_tinjau_manual')),
+  transkrip         TEXT,
+  label_json        TEXT,                    -- JSON Rekognition Label Detection
+  moderasi_json     TEXT,                    -- JSON Rekognition Content Moderation
+  teks_layar_json   TEXT,                    -- JSON Rekognition Text Detection
+  skor_brief        INTEGER,                 -- 0-100 dari Brief Judge (PRD F3)
+  alasan_brief_json TEXT,                    -- JSON { poin_terpenuhi[], poin_kurang[], alasan }
+  penyedia          TEXT NOT NULL DEFAULT 'aws',  -- aws | gemini | aturan
+  dibuat_pada       TEXT NOT NULL DEFAULT (datetime('now')),
+  selesai_pada      TEXT,
+  catatan           TEXT                     -- alasan gagal / perlu tinjau manual
+);
+CREATE INDEX IF NOT EXISTS idx_verifikasi_video ON verifikasi_video (video_id);
 
 /*
  * Umpan balik untuk AI Smart Matchmaker.
@@ -396,6 +423,10 @@ CREATE TABLE IF NOT EXISTS sengketa (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   kampanye_id TEXT NOT NULL REFERENCES kampanye(id) ON DELETE CASCADE,
   pengaju_id  TEXT NOT NULL REFERENCES pengguna(id) ON DELETE CASCADE,
+  -- Video yang disengketakan (opsional). Diisi khusus untuk kategori
+  -- 'video_tidak_sesuai_brief' supaya kartu Laporan Verifikasi (AWS) bisa
+  -- tampil langsung di halaman Dispute sebagai bukti terstruktur.
+  video_id    TEXT REFERENCES video(id) ON DELETE SET NULL,
   kategori    TEXT NOT NULL,
   alasan      TEXT NOT NULL,
   bukti       TEXT,

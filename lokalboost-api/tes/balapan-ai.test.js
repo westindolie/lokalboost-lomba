@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 
 process.env.NODE_ENV = 'test'
 process.env.TURSO_DATABASE_URL = ''
+process.env.SUPABASE_DB_URL = ''
 // Setor dana simulasi. Midtrans diuji terpisah di midtrans.test.js.
 process.env.MIDTRANS_SERVER_KEY = ''
 // Jeda dipendekkan supaya tes tidak ikut menunggu 4 detik sungguhan.

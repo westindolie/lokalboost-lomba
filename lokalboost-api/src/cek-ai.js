@@ -12,6 +12,7 @@
  * satunya jatuh ke template — sambil mencetak alasan aslinya.
  */
 import { aiAktif, buatNaskah, penyediaAi, ringkasLaporan } from './services/ai.js'
+import { nilaiBriefJudge } from './services/verifikasi-video.js'
 
 const KAMPANYE_CONTOH = {
   nama: 'Promo Bakso Aci Mbak Sari',
@@ -86,7 +87,13 @@ Pilih salah satu, lalu jalankan lagi:  npm run cek-ai
     1. Buat kunci di https://console.anthropic.com/settings/keys
     2. Isi .env:  ANTHROPIC_API_KEY=sk-ant-...
 
-Bila keduanya diisi, OpenRouter yang dipakai.
+  Amazon Bedrock (PRD F3 — AI Brief Judge)
+    1. Aktifkan akses model di konsol AWS Bedrock (mis. amazon.nova-lite-v1:0)
+    2. Isi .env:  AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, dan
+       BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+
+Bila beberapa diisi, urutannya: Gemini, Way, Nara, OpenRouter, Anthropic,
+Bedrock.
 
 Tanpa kunci mana pun, backend TETAP JALAN PENUH — Auto-Report memakai
 template yang disusun dari data kampanye. Yang hilang cuma variasi
@@ -119,8 +126,26 @@ bahasanya, bukan fiturnya.
     console.log(redup(`          "${laporan.ringkasan.slice(0, 90)}..."`))
   }
 
-  if (okNaskah && okLaporan) {
-    console.log(`\n${hijau('Kedua fitur LLM terbukti hidup.')} Template tetap tersedia sebagai cadangan.\n`)
+  const judge = await nilaiBriefJudge({
+    kampanye: KAMPANYE_CONTOH,
+    brief: BRIEF_CONTOH,
+    transkrip:
+      'Halo semuanya, aku lagi di warung Bakso Aci Mbak Sari di Bandung. Kuahnya pedas dan masih mengepul, harganya mulai 15 ribu per porsi. Yuk datang langsung ke warung!',
+    label: [{ label: 'Food', keyakinan: 99, detik: 2 }],
+    teksLayar: [{ teks: 'Bakso Aci', detik: 0 }],
+  })
+  const okJudge = judge.penyedia !== 'aturan'
+  if (okJudge) {
+    console.log(
+      `${hijau('BERHASIL')}  AI Brief Judge — dijawab ${judge.penyedia} · skor ${judge.skor}` +
+        (judge.penyedia !== 'bedrock' ? redup(' [bukan Bedrock]') : ''),
+    )
+  } else {
+    console.log(`${merah('GAGAL')}     AI Brief Judge — jatuh ke aturan deterministik`)
+  }
+
+  if (okNaskah && okLaporan && okJudge) {
+    console.log(`\n${hijau('Seluruh fitur LLM terbukti hidup.')} Template tetap tersedia sebagai cadangan.\n`)
   } else {
     console.log(`\n${merah('Ada fitur yang belum benar-benar memakai model.')} Baca sebabnya di atas.\n`)
     process.exitCode = 1

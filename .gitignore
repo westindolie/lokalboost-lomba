@@ -31,3 +31,4 @@ Thumbs.db
 
 # Token Vercel Blob hasil `vercel blob create-store`
 .env.local
+.vercel

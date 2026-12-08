@@ -93,6 +93,34 @@ async function minta(metode, jalur, { body, berkas, tanpaToken = false } = {}) {
   return data
 }
 
+/**
+ * Unggah berkas langsung ke presigned URL S3 (PRD F1) memakai XMLHttpRequest.
+ *
+ * Fetch tidak melaporkan progres unggah, sedangkan progress bar di
+ * SetorVideo.jsx butuh angka yang benar untuk video berukuran besar. Karena
+ * tujuannya S3 (bukan backend kita), tidak ada token JWT di sini — presigned
+ * URL sudah memuat izinnya sendiri.
+ *
+ * @returns {Promise<{status: number}>} status HTTP dari respons S3.
+ */
+export function unggahKePresign(url, berkas, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', url)
+    // Header yang sama dengan yang dipakai saat presign dibuat; S3 menolak
+    // bila Content-Type tidak cocok dengan yang ditandatangani.
+    if (berkas.type) xhr.setRequestHeader('Content-Type', berkas.type)
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onload = () => resolve({ status: xhr.status })
+    xhr.onerror = () => reject(new GalatApi('Gagal mengunggah video ke penyimpanan AWS. Periksa koneksi lalu coba lagi.', 0))
+    xhr.onabort = () => reject(new GalatApi('Unggahan dibatalkan.', 0))
+    xhr.send(berkas)
+  })
+}
+
 /** Ubah objek filter menjadi query string, melewati nilai kosong. */
 function kueri(objek = {}) {
   const p = new URLSearchParams()
@@ -209,6 +237,13 @@ export const api = {
   perbaruiViewsVideo: (id) => minta('POST', `/api/video/${id}/perbarui-views`),
   putuskanKecocokanVideo: (id, setujui, alasan) => minta('POST', `/api/video/${id}/kecocokan`, { body: { setujui, alasan } }),
   akuiViewsVideo: (id) => minta('POST', `/api/video/${id}/akui-views`),
+
+  // Integrasi AWS (PRD F1/F2/F3) — unggah langsung ke S3 + Laporan Verifikasi.
+  presignVideo: (data) => minta('POST', '/api/video/presign', { body: data }),
+  selesaiUploadVideo: (data) => minta('POST', '/api/video/selesai', { body: data }),
+  videoPutar: (id) => minta('GET', `/api/video/${id}/putar`),
+  verifikasiVideo: (id) => minta('GET', `/api/video/${id}/verifikasi`),
+  jalankanVerifikasiVideo: (id) => minta('POST', `/api/video/${id}/verifikasi`),
 
   // ----------------------------------------------------------- Tayangan
   tayangan: (filter) => minta('GET', `/api/tayangan${kueri(filter)}`),
